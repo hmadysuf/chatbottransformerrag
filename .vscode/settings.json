@@ -1,0 +1,5 @@
+{
+  "terminal.integrated.defaultProfile.windows": "PowerShell",
+  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv-win\\Scripts\\python.exe",
+  "python-envs.defaultEnvManager": "ms-python.python:system"
+}

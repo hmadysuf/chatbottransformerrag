@@ -1,0 +1,1603 @@
+<!DOCTYPE html>
+<html lang="id" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG AI Knowledge Assistant — Transformer &amp; Vector DB</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Plus Jakarta Sans, Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Font Awesome 6 Free -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#fdf2f8',
+              100: '#fce7f3',
+              500: '#ec4899',
+              600: '#db2777',
+              700: '#be185d',
+              900: '#831843',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(244, 114, 182, 0.35); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(236, 72, 153, 0.55); }
+
+    @keyframes subtlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .animate-subtle-pulse {
+      animation: subtlePulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    @keyframes highlightGlow {
+      0% { box-shadow: 0 0 0 3px rgba(244, 114, 182, 0.5); }
+      100% { box-shadow: 0 0 0 0px rgba(244, 114, 182, 0); }
+    }
+    .citation-flash {
+      animation: highlightGlow 1.6s ease-out;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-[#FFF5F8] text-slate-800 dark:bg-[#160B12] dark:text-pink-50 font-sans antialiased h-screen overflow-hidden flex flex-col selection:bg-pink-400 selection:text-white transition-colors duration-200">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Mobile Overlay Backdrop -->
+  <div id="mobile-backdrop" onclick="closeAllDrawers()" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-30 hidden lg:hidden transition-opacity"></div>
+
+  <!-- Document Preview Modal -->
+  <div id="preview-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-pink-100 dark:border-pink-900/40 rounded-2xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-pink-100 dark:border-pink-900/40 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="preview-modal-title" class="text-sm font-bold text-slate-900 dark:text-white truncate">Pratinjau Dokumen</h3>
+          <p id="preview-modal-meta" class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <a id="preview-download-link" href="#" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-pink-400 to-rose-400 hover:from-pink-500 hover:to-rose-500 shadow-sm shadow-pink-200/60 dark:shadow-none text-white text-xs font-medium flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-download text-[11px]"></i>
+            <span>Unduh</span>
+          </a>
+          <button onclick="closePreviewModal()" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+      <div id="preview-modal-body" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+      </div>
+    </div>
+  </div>
+
+  <!-- API Connection Settings Modal -->
+  <div id="api-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-pink-100 dark:border-pink-900/40 rounded-2xl shadow-xl w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <i class="fa-solid fa-server text-pink-600"></i>
+          <span>Konfigurasi Backend API</span>
+        </h3>
+        <button onclick="closeApiModal()" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">
+        Gunakan URL origin yang sama saat dijalankan lokal, atau masukkan URL Hugging Face Spaces / Render ketika frontend di-hosting di Cloudflare Pages.
+      </p>
+      <div class="space-y-1.5">
+        <label for="api-url-input" class="text-xs font-medium text-slate-700 dark:text-slate-300">Backend Base URL</label>
+        <input id="api-url-input" type="url" placeholder="http://localhost:8000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-pink-50/60 dark:bg-[#2A1522] text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-pink-500" />
+      </div>
+      <div class="space-y-1.5">
+        <label for="admin-key-input" class="text-xs font-medium text-slate-700 dark:text-slate-300">Kunci Admin</label>
+        <input id="admin-key-input" type="password" autocomplete="off" placeholder="Diperlukan untuk unggah/hapus dokumen" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-pink-50/60 dark:bg-[#2A1522] text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-pink-500" />
+        <p class="text-[11px] text-slate-400">Disimpan hanya di sesi tab ini; jangan bagikan kunci admin.</p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button onclick="resetApiUrl()" class="px-3 py-1.5 rounded-lg border border-pink-100 dark:border-pink-900/40 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+          Reset Default
+        </button>
+        <button onclick="saveApiUrl()" class="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-pink-400 to-rose-400 hover:from-pink-500 hover:to-rose-500 shadow-sm shadow-pink-200/60 dark:shadow-none text-white text-xs font-medium cursor-pointer">
+          Simpan &amp; Hubungkan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP APPLICATION HEADER -->
+  <header class="h-14 shrink-0 bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border-b border-pink-100 dark:border-pink-900/40 px-3 sm:px-5 flex items-center justify-between z-20">
+    <div class="flex items-center gap-2.5 sm:gap-3">
+      <button onclick="toggleLeftSidebar()" class="lg:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer" title="Menu Basis Pengetahuan">
+        <i class="fa-solid fa-bars text-base"></i>
+      </button>
+
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-pink-400 to-rose-400 flex items-center justify-center text-white shadow-sm">
+          <i class="fa-solid fa-brain text-sm"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-sm sm:text-base tracking-tight text-slate-900 dark:text-white leading-none">
+              RAG AI Assistant
+            </h1>
+            <button onclick="openApiModal()" id="health-badge" class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 cursor-pointer transition" title="Klik untuk cek / atur Backend API">
+              <span id="health-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+              <span id="health-text">Menghubungkan...</span>
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block mt-0.5">
+            Bi-Encoder Retrieval &bull; Cross-Encoder Reranking &bull; Decoder-Only Synthesis
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Header Controls -->
+    <div class="flex items-center gap-2 sm:gap-3">
+      <div class="hidden sm:flex items-center gap-2 bg-pink-50/60 dark:bg-[#2A1522]/80 border border-pink-100 dark:border-pink-900/40 px-2.5 py-1.5 rounded-lg" title="Memaksa AI hanya menjawab berdasarkan referensi dokumen terpilih">
+        <i class="fa-solid fa-shield-halved text-pink-600 dark:text-pink-400 text-xs"></i>
+        <span class="text-xs font-medium text-slate-700 dark:text-slate-200">Strict Context</span>
+        <button id="strict-toggle-btn" onclick="toggleStrictMode()" role="switch" aria-checked="true" class="relative inline-flex h-4 w-8 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-gradient-to-br from-pink-400 to-rose-400 transition-colors duration-200 ease-in-out focus:outline-none">
+          <span id="strict-toggle-knob" class="pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out translate-x-4"></span>
+        </button>
+      </div>
+
+      <div class="hidden xl:flex items-center gap-2 bg-pink-50/60 dark:bg-[#2A1522]/80 border border-pink-100 dark:border-pink-900/40 px-2.5 py-1.5 rounded-lg">
+        <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Threshold:</span>
+        <input id="threshold-slider" type="range" min="0.30" max="0.90" step="0.05" value="0.65" oninput="updateThreshold(this.value)" class="w-16 accent-pink-600 cursor-pointer h-1.5 bg-slate-200 rounded-lg" />
+        <span id="threshold-value" class="text-xs font-mono font-semibold text-pink-600 dark:text-pink-400 w-8 text-right">0.65</span>
+      </div>
+
+      <button onclick="toggleDarkMode()" class="p-2 rounded-lg border border-pink-100 dark:border-pink-900/40 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer" title="Ubah Tema Light / Dark Mode">
+        <i id="theme-icon" class="fa-solid fa-moon text-xs sm:text-sm"></i>
+      </button>
+
+      <button onclick="toggleRightPanel()" id="inspector-header-btn" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-pink-200 dark:border-pink-800 bg-pink-50/70 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300 hover:bg-pink-100 dark:hover:bg-pink-900/60 text-xs font-medium transition cursor-pointer">
+        <i class="fa-solid fa-microscope text-xs"></i>
+        <span class="hidden md:inline">Inspektor &amp; Sitasi</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN 3-COLUMN WORKSPACE -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- COLUMN 1: LEFT SIDEBAR -->
+    <aside id="left-sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-80 max-w-[85vw] bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border-r border-pink-100 dark:border-pink-900/40 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out">
+      <div class="p-3.5 border-b border-pink-100 dark:border-pink-900/40 flex items-center justify-between gap-2">
+        <button onclick="startNewChat()" class="flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-pink-400 to-rose-400 hover:from-pink-500 hover:to-rose-500 shadow-sm shadow-pink-200/60 dark:shadow-none active:bg-pink-800 text-white font-medium text-xs sm:text-sm py-2.5 px-3 rounded-xl shadow-sm transition cursor-pointer">
+          <i class="fa-solid fa-plus text-xs"></i>
+          <span>Percakapan Baru</span>
+        </button>
+        <button onclick="toggleLeftSidebar()" class="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-5">
+        <!-- Sessions -->
+        <div>
+          <div class="flex items-center justify-between px-1 mb-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Riwayat Sesi Chat</span>
+            <span id="session-count" class="text-[11px] font-mono text-slate-400">1</span>
+          </div>
+          <div id="session-list" class="space-y-1"></div>
+        </div>
+
+        <div class="border-t border-pink-100 dark:border-pink-900/40"></div>
+
+        <!-- Knowledge Base -->
+        <div>
+          <div class="flex items-center justify-between px-1 mb-2">
+            <div class="flex items-center gap-1.5">
+              <i class="fa-solid fa-database text-pink-600 dark:text-pink-400 text-xs"></i>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">Basis Pengetahuan</span>
+            </div>
+            <span id="vector-backend-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">Qdrant HNSW</span>
+          </div>
+
+          <div id="upload-dropzone"
+               onclick="document.getElementById('file-input').click()"
+               ondragover="handleDragOver(event)"
+               ondragleave="handleDragLeave(event)"
+               ondrop="handleDrop(event)"
+               class="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-pink-500 dark:hover:border-pink-400 bg-slate-50/70 dark:bg-slate-800/40 rounded-xl p-3.5 text-center cursor-pointer transition group">
+            <input type="file" id="file-input" class="hidden" accept=".pdf,.docx,.txt,.md" multiple onchange="handleFileSelect(event)" />
+            <div class="w-8 h-8 rounded-full bg-pink-50 dark:bg-pink-950 text-pink-600 dark:text-pink-400 flex items-center justify-center mx-auto mb-2 group-hover:scale-105 transition">
+              <i class="fa-solid fa-cloud-arrow-up text-sm"></i>
+            </div>
+            <p class="text-xs font-medium text-slate-700 dark:text-slate-200">Unggah Dokumen Referensi</p>
+            <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">PDF, DOCX, TXT, MD - Pilih atau seret beberapa file</p>
+          </div>
+
+          <button onclick="seedSampleDocuments()" id="seed-btn" class="mt-2 w-full py-1.5 px-2.5 rounded-lg border border-pink-100 dark:border-pink-900/40 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer">
+            <i class="fa-solid fa-wand-magic-sparkles text-pink-500 text-[11px]"></i>
+            <span>Muat &amp; Indeks Dokumen Contoh</span>
+          </button>
+
+          <div id="indexing-pipeline-box" class="hidden mt-3 p-3 rounded-xl bg-pink-50/80 dark:bg-pink-950/40 border border-pink-200 dark:border-pink-800/80 space-y-2">
+            <div class="flex items-center justify-between">
+              <span id="indexing-filename" class="text-xs font-semibold text-pink-900 dark:text-pink-200 truncate max-w-[180px]">Memproses...</span>
+              <span class="text-[10px] font-mono text-pink-600 dark:text-pink-400 animate-pulse">Offline Indexing</span>
+            </div>
+            <div class="space-y-1.5 text-[11px]" id="indexing-steps"></div>
+          </div>
+
+          <div class="mt-3 space-y-2" id="document-list"></div>
+        </div>
+      </div>
+
+      <!-- Vector DB Telemetry Footer -->
+      <div class="p-3 bg-slate-50 dark:bg-slate-950/70 border-t border-pink-100 dark:border-pink-900/40">
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-lg p-1.5">
+            <div class="text-[10px] text-slate-400">Total Vektor</div>
+            <div id="stat-total-vectors" class="text-xs font-mono font-bold text-slate-800 dark:text-slate-100">0</div>
+          </div>
+          <div class="bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-lg p-1.5">
+            <div class="text-[10px] text-slate-400">Dimensi</div>
+            <div id="stat-embedding-dim" class="text-xs font-mono font-bold text-slate-800 dark:text-slate-100">1024</div>
+          </div>
+          <div class="bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-lg p-1.5">
+            <div class="text-[10px] text-slate-400">Indeks</div>
+            <div class="text-xs font-mono font-bold text-pink-600 dark:text-pink-400">O(log N)</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- COLUMN 2: CENTER CHAT WORKSPACE -->
+    <main class="flex-1 flex flex-col min-w-0 bg-[#F8FAFC] dark:bg-slate-950 relative">
+      <div class="sm:hidden px-3 py-1.5 bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border-b border-pink-100 dark:border-pink-900/40 flex items-center justify-between text-xs">
+        <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+          <i class="fa-solid fa-shield-halved text-pink-600"></i> Strict Context Mode
+        </span>
+        <div class="flex items-center gap-3">
+          <button onclick="openApiModal()" class="text-[11px] font-mono text-slate-500 underline">API</button>
+          <button onclick="toggleStrictMode()" id="mobile-strict-label" class="font-semibold text-pink-600 dark:text-pink-400">Aktif</button>
+        </div>
+      </div>
+
+      <div id="chat-messages" class="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-10 py-6 space-y-6"></div>
+
+      <!-- Live 3-Stage RAG Execution Indicator -->
+      <div id="rag-live-status" class="hidden mx-3 sm:mx-6 lg:mx-10 mb-2 p-3 rounded-xl bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-pink-200 dark:border-pink-800 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div id="stage-1-badge" class="flex items-center gap-1.5 text-slate-400 transition-colors">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <span>1. Bi-Encoder HNSW Search</span>
+          </div>
+          <i class="fa-solid fa-chevron-right text-[10px] text-slate-300 dark:text-slate-700 hidden sm:inline"></i>
+          <div id="stage-2-badge" class="flex items-center gap-1.5 text-slate-400 transition-colors">
+            <i class="fa-solid fa-layer-group"></i>
+            <span>2. Cross-Encoder Reranking</span>
+          </div>
+          <i class="fa-solid fa-chevron-right text-[10px] text-slate-300 dark:text-slate-700 hidden sm:inline"></i>
+          <div id="stage-3-badge" class="flex items-center gap-1.5 text-slate-400 transition-colors">
+            <i class="fa-solid fa-wand-sparkles"></i>
+            <span>3. Decoder-Only Synthesis</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Input Area -->
+      <div class="shrink-0 bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border-t border-pink-100 dark:border-pink-900/40 px-3 sm:px-6 lg:px-10 py-3.5">
+        <div class="max-w-4xl mx-auto mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          <span class="text-[11px] font-medium text-slate-400 shrink-0 mr-1">Uji Coba:</span>
+          <button onclick="sendQuickPrompt('Bagaimana perbedaan Bi-Encoder dan Cross-Encoder dalam pipeline RAG?')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-slate-100 hover:bg-pink-50 text-slate-700 hover:text-pink-700 dark:bg-slate-800 dark:hover:bg-pink-950 dark:text-slate-300 dark:hover:text-pink-300 border border-pink-100 dark:border-pink-900/40 transition cursor-pointer">
+            Bi-Encoder vs Cross-Encoder
+          </button>
+          <button onclick="sendQuickPrompt('Bagaimana prosedur keamanan data dan enkripsi dokumen di sistem ini?')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-slate-100 hover:bg-pink-50 text-slate-700 hover:text-pink-700 dark:bg-slate-800 dark:hover:bg-pink-950 dark:text-slate-300 dark:hover:text-pink-300 border border-pink-100 dark:border-pink-900/40 transition cursor-pointer">
+            Kebijakan Keamanan Data
+          </button>
+          <button onclick="sendQuickPrompt('Berapa harga tiket pesawat Jakarta ke Tokyo bulan depan?')" class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 transition cursor-pointer" title="Pertanyaan di luar dokumen untuk menguji Strict Context Mode">
+            <i class="fa-solid fa-flask text-[10px] mr-1"></i>Uji Luar Dokumen (Anti-Halusinasi)
+          </button>
+        </div>
+
+        <form onsubmit="handleChatSubmit(event)" class="max-w-4xl mx-auto relative flex items-end gap-2 bg-pink-50/60 dark:bg-[#2A1522]/90 border border-slate-300 dark:border-slate-700 focus-within:border-pink-500 focus-within:ring-2 focus-within:ring-pink-500/20 rounded-2xl p-2 transition">
+          <textarea
+            id="chat-input"
+            rows="1"
+            placeholder="Ajukan pertanyaan berdasarkan dokumen pengetahuan..."
+            onkeydown="handleInputKeydown(event)"
+            oninput="autoResizeTextarea(this)"
+            class="flex-1 bg-transparent border-none focus:outline-none text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 px-2.5 py-1.5 resize-none max-h-32 leading-relaxed"></textarea>
+          <button type="submit" id="send-btn" class="shrink-0 w-9 h-9 rounded-xl bg-gradient-to-r from-pink-400 to-rose-400 hover:from-pink-500 hover:to-rose-500 shadow-sm shadow-pink-200/60 dark:shadow-none disabled:opacity-40 text-white flex items-center justify-center shadow-sm transition cursor-pointer" title="Kirim Pertanyaan">
+            <i class="fa-solid fa-paper-plane text-xs"></i>
+          </button>
+        </form>
+        <p class="max-w-4xl mx-auto text-[10px] text-center text-slate-400 dark:text-slate-500 mt-2">
+          Setiap jawaban diverifikasi melalui pencarian vektor HNSW dan penyaringan ulang Cross-Encoder sebelum disintesis oleh LLM.
+        </p>
+      </div>
+    </main>
+
+    <!-- COLUMN 3: RIGHT PANEL -->
+    <aside id="right-panel" class="fixed lg:static inset-y-0 right-0 z-40 w-96 max-w-[92vw] bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border-l border-pink-100 dark:border-pink-900/40 flex flex-col transform translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out">
+      <div class="p-3 border-b border-pink-100 dark:border-pink-900/40 flex items-center justify-between gap-2">
+        <div class="flex-1 grid grid-cols-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+          <button onclick="switchRightTab('citations')" id="tab-btn-citations" class="py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm transition cursor-pointer flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-quote-left text-[11px]"></i>
+            <span>Sumber Sitasi</span>
+          </button>
+          <button onclick="switchRightTab('inspector')" id="tab-btn-inspector" class="py-1.5 px-2.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-diagram-project text-[11px]"></i>
+            <span>Inspektor RAG</span>
+          </button>
+        </div>
+        <button onclick="toggleRightPanel()" class="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- TAB 1: SOURCE CITATION VIEWER -->
+      <div id="tab-content-citations" class="flex-1 overflow-y-auto p-4 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">Konteks Terpilih (Top Reranked)</span>
+          <span id="citation-count-badge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-pink-50 dark:bg-pink-950 text-pink-700 dark:text-pink-300 border border-pink-200 dark:border-pink-800">0 Referensi</span>
+        </div>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+          Klik badge nomor sitasi (<span class="font-mono font-semibold text-pink-600 dark:text-pink-400">[1]</span>, <span class="font-mono font-semibold text-pink-600 dark:text-pink-400">[2]</span>) pada pesan AI untuk memeriksa potongan dokumen asli dan skor relevansinya.
+        </p>
+        <div id="citation-cards-container" class="space-y-3"></div>
+      </div>
+
+      <!-- TAB 2: RAG PIPELINE DEBUG INSPECTOR -->
+      <div id="tab-content-inspector" class="hidden flex-1 overflow-y-auto p-4 space-y-4">
+        <div class="p-3.5 rounded-xl bg-pink-50/60 dark:bg-[#2A1522]/60 border border-pink-100 dark:border-pink-900/40/80 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Telemetri Kueri Terakhir</span>
+            <span id="metric-cache-badge" class="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold">LIVE</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2 rounded-lg bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-slate-200/70 dark:border-slate-800">
+              <div class="text-[10px] text-slate-400">HNSW Vector Search</div>
+              <div id="metric-hnsw-latency" class="font-mono font-bold text-pink-600 dark:text-pink-400 mt-0.5">-</div>
+            </div>
+            <div class="p-2 rounded-lg bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-slate-200/70 dark:border-slate-800">
+              <div class="text-[10px] text-slate-400">Cross-Encoder Rerank</div>
+              <div id="metric-rerank-latency" class="font-mono font-bold text-slate-800 dark:text-slate-100 mt-0.5">-</div>
+            </div>
+            <div class="p-2 rounded-lg bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-slate-200/70 dark:border-slate-800">
+              <div class="text-[10px] text-slate-400">Kandidat Awal (Top-K)</div>
+              <div id="metric-topk" class="font-mono font-semibold text-slate-700 dark:text-slate-200 mt-0.5">15 Chunks</div>
+            </div>
+            <div class="p-2 rounded-lg bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border border-slate-200/70 dark:border-slate-800">
+              <div class="text-[10px] text-slate-400">Lolos Threshold (<span id="inspector-threshold-val">0.65</span>)</div>
+              <div id="metric-passed" class="font-mono font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">0 Chunks</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">Perbandingan Peringkat Reranker</span>
+            <span class="text-[10px] font-mono text-slate-400">[CLS] Q [SEP] D [SEP]</span>
+          </div>
+          <div id="rerank-comparison-list" class="space-y-2"></div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-pink-50/60 dark:bg-pink-950/30 border border-pink-200/80 dark:border-pink-800/60 space-y-2">
+          <div class="text-xs font-semibold text-pink-950 dark:text-pink-200 flex items-center gap-1.5">
+            <i class="fa-solid fa-cubes text-pink-600 dark:text-pink-400"></i>
+            <span>Stack Model &amp; Infrastruktur Aktif</span>
+          </div>
+          <ul class="text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5 font-mono">
+            <li class="flex justify-between gap-2"><span>Vector DB:</span><span id="stack-vectordb" class="font-semibold truncate">Qdrant HNSW</span></li>
+            <li class="flex justify-between gap-2"><span>Bi-Encoder:</span><span id="stack-biencoder" class="font-semibold truncate">-</span></li>
+            <li class="flex justify-between gap-2"><span>Reranker:</span><span id="stack-reranker" class="font-semibold truncate">-</span></li>
+            <li class="flex justify-between gap-2"><span>Generator:</span><span id="stack-llm" class="font-semibold truncate">-</span></li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    // -------------------------------------------------------------------------
+    // 1. CONFIGURATION & APPLICATION STATE
+    // -------------------------------------------------------------------------
+    const STORAGE_KEY_SESSIONS = 'rag_ai_sessions_v1';
+    const STORAGE_KEY_API = 'rag_api_base_url';
+    const STORAGE_KEY_ADMIN = 'rag_admin_api_key';
+    const STORAGE_KEY_CHAT_CLIENT_ID = 'rag_chat_client_id_v1';
+    const sessionSaveQueues = new Map();
+    let sessionPersistenceWarningShown = false;
+    let sessionSaveTimer = null;
+    let documentOperationRunning = false;
+
+    function getDefaultApiBase() {
+      const saved = localStorage.getItem(STORAGE_KEY_API);
+      if (saved !== null && saved.trim() !== '') return saved.replace(/\/+$/, '');
+      if (window.location.protocol === 'file:') return 'http://localhost:8000';
+      return '';
+    }
+
+    const state = {
+      apiBase: getDefaultApiBase(),
+      darkMode: false,
+      strictMode: true,
+      threshold: 0.65,
+      activeTab: 'citations',
+      selectedCitationId: null,
+      isGenerating: false,
+      embeddingDim: 1024,
+      totalVectors: 0,
+      health: null,
+      documents: [],
+      sessions: [],
+      activeSessionId: null,
+      messages: [],
+      activeCitations: [],
+      telemetry: {
+        hnsw_latency_ms: 0,
+        rerank_latency_ms: 0,
+        llm_latency_ms: 0,
+        total_latency_ms: 0,
+        top_k: 15,
+        passed: 0,
+        highest_rerank_score: 0,
+        cache_hit: false,
+        candidates: []
+      }
+    };
+
+    function apiUrl(path) {
+      return `${state.apiBase}${path}`;
+    }
+
+    function getChatClientId() {
+      let clientId = localStorage.getItem(STORAGE_KEY_CHAT_CLIENT_ID);
+      if (clientId && /^[0-9a-f-]{36}$/i.test(clientId)) return clientId;
+      if (!window.crypto || !window.crypto.getRandomValues) {
+        throw new Error('Browser tidak mendukung ID chat yang aman.');
+      }
+      if (window.crypto.randomUUID) {
+        clientId = window.crypto.randomUUID();
+      } else {
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+        clientId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+      }
+      localStorage.setItem(STORAGE_KEY_CHAT_CLIENT_ID, clientId);
+      return clientId;
+    }
+
+    function chatSessionHeaders() {
+      return { 'X-Chat-Client-ID': getChatClientId() };
+    }
+
+    function adminRequestHeaders() {
+      const key = sessionStorage.getItem(STORAGE_KEY_ADMIN);
+      return key ? { 'X-Admin-Key': key } : {};
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. SESSION PERSISTENCE
+    // -------------------------------------------------------------------------
+    function createWelcomeSession() {
+      const id = 'session-' + Date.now();
+      return {
+        id,
+        title: 'Sesi Tanya Jawab Baru',
+        time: 'Baru saja',
+        messages: [
+          {
+            id: 'welcome-' + Date.now(),
+            role: 'assistant',
+            text: 'Halo! Saya siap membantu menjawab pertanyaan berdasarkan **Basis Pengetahuan** yang terindeks di **Qdrant HNSW**.\n\nJika Basis Pengetahuan masih kosong, silakan unggah file (`PDF`, `DOCX`, `TXT`, `MD`) atau klik **Muat & Indeks Dokumen Contoh** di panel kiri, lalu ajukan pertanyaan Anda.',
+            citations: [],
+            modelLabel: 'RAG Pipeline Ready'
+          }
+        ],
+        activeCitations: [],
+        updated_at: new Date().toISOString(),
+        telemetry: { ...state.telemetry }
+      };
+    }
+
+    function readLocalSessions() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_SESSIONS);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (err) {
+        console.warn('Riwayat chat lokal tidak dapat dibaca.', err);
+      }
+      return [];
+    }
+
+    async function loadSessions() {
+      const localSessions = readLocalSessions();
+      let remoteSessions = null;
+      try {
+        const res = await fetch(apiUrl('/api/chat/sessions'), { headers: chatSessionHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!Array.isArray(data.sessions)) throw new Error('Format riwayat dari server tidak valid.');
+        remoteSessions = data.sessions;
+      } catch (err) {
+        console.warn('Riwayat chat server tidak dapat dimuat; memakai salinan lokal.', err);
+      }
+
+      if (remoteSessions && remoteSessions.length > 0) {
+        const sessionsById = new Map(remoteSessions.map(session => [session.id, session]));
+        const sessionsToSync = [];
+        for (const session of localSessions) {
+          const remoteSession = sessionsById.get(session.id);
+          const localUpdatedAt = Date.parse(session.updated_at || '') || 0;
+          const remoteUpdatedAt = Date.parse(remoteSession?.updated_at || '') || 0;
+          if (!remoteSession || localUpdatedAt > remoteUpdatedAt) {
+            sessionsById.set(session.id, session);
+            sessionsToSync.push(session);
+          }
+        }
+        state.sessions = Array.from(sessionsById.values()).sort(
+          (a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0)
+        );
+        for (const session of sessionsToSync) {
+          try {
+            await persistSession(session);
+          } catch (err) {
+            reportSessionPersistenceError(err);
+          }
+        }
+      } else {
+        state.sessions = localSessions;
+        if (remoteSessions) {
+          for (const session of localSessions) {
+            try {
+              await persistSession(session);
+            } catch (err) {
+              reportSessionPersistenceError(err);
+            }
+          }
+        }
+      }
+
+      if (state.sessions.length > 0) {
+        selectSession(state.sessions[0].id, false);
+        saveSessions();
+        return;
+      }
+
+      const initial = createWelcomeSession();
+      state.sessions = [initial];
+      selectSession(initial.id, false);
+      saveSessions();
+    }
+
+    function saveSessions() {
+      if (sessionSaveTimer) {
+        clearTimeout(sessionSaveTimer);
+        sessionSaveTimer = null;
+      }
+      const current = state.sessions.find(s => s.id === state.activeSessionId);
+      if (current) {
+        current.messages = state.messages;
+        current.activeCitations = state.activeCitations;
+        current.telemetry = state.telemetry;
+        current.updated_at = new Date().toISOString();
+      }
+      try {
+        localStorage.setItem(STORAGE_KEY_SESSIONS, JSON.stringify(state.sessions));
+      } catch (err) {
+        console.error('Riwayat chat lokal gagal disimpan.', err);
+        showToast('Riwayat chat gagal disimpan di browser.', 'warning');
+      }
+      if (current) {
+        persistSession(current).catch(reportSessionPersistenceError);
+      }
+    }
+
+    function scheduleSessionSave() {
+      if (sessionSaveTimer) clearTimeout(sessionSaveTimer);
+      sessionSaveTimer = setTimeout(saveSessions, 700);
+    }
+
+    function persistSession(session) {
+      const snapshot = JSON.parse(JSON.stringify(session));
+      const previous = sessionSaveQueues.get(session.id) || Promise.resolve();
+      const save = previous.catch(() => {}).then(async () => {
+        const res = await fetch(apiUrl(`/api/chat/sessions/${encodeURIComponent(session.id)}`), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...chatSessionHeaders() },
+          body: JSON.stringify(snapshot)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      });
+      sessionSaveQueues.set(session.id, save);
+      const cleanup = () => {
+        if (sessionSaveQueues.get(session.id) === save) sessionSaveQueues.delete(session.id);
+      };
+      save.then(cleanup, cleanup);
+      return save;
+    }
+
+    function reportSessionPersistenceError(err) {
+      console.error('Riwayat chat gagal disinkronkan ke server.', err);
+      if (sessionPersistenceWarningShown) return;
+      sessionPersistenceWarningShown = true;
+      showToast('Riwayat tersimpan di browser, tetapi gagal disinkronkan ke server.', 'warning');
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. BACKEND API CALLS (HEALTH, DOCUMENTS, SEED, UPLOAD, DELETE, PREVIEW)
+    // -------------------------------------------------------------------------
+    async function fetchHealth() {
+      const badge = document.getElementById('health-badge');
+      const dot = document.getElementById('health-dot');
+      const text = document.getElementById('health-text');
+      try {
+        const res = await fetch(apiUrl('/api/health'));
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        state.health = data;
+
+        badge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 cursor-pointer transition';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse';
+        text.textContent = 'HNSW Aktif';
+
+        document.getElementById('vector-backend-badge').textContent = data.vector_db.backend;
+        document.getElementById('stack-vectordb').textContent = `${data.vector_db.backend} (m=${data.vector_db.hnsw_m})`;
+        document.getElementById('stack-biencoder').textContent = data.models.bi_encoder;
+        document.getElementById('stack-reranker').textContent = data.models.cross_encoder;
+        document.getElementById('stack-llm').textContent = data.models.llm;
+      } catch (err) {
+        badge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800 cursor-pointer transition';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
+        text.textContent = 'API Offline';
+      }
+    }
+
+    async function fetchDocuments() {
+      try {
+        const res = await fetch(apiUrl('/api/documents'));
+        if (!res.ok) throw new Error('Gagal memuat dokumen');
+        const data = await res.json();
+        state.documents = data.documents || [];
+        state.totalVectors = data.total_vectors ?? 0;
+        state.embeddingDim = data.embedding_dim ?? 1024;
+        renderDocuments();
+      } catch (err) {
+        renderDocuments();
+      }
+    }
+
+    async function seedSampleDocuments() {
+      const btn = document.getElementById('seed-btn');
+      if (documentOperationRunning) {
+        showToast('Tunggu proses dokumen yang sedang berjalan selesai.', 'warning');
+        return;
+      }
+      documentOperationRunning = true;
+      btn.disabled = true;
+      showIndexingBox('Dokumen Contoh RAG (3 File)');
+      try {
+        setIndexingStep(1);
+        const res = await fetch(apiUrl('/api/documents/seed'), {
+          method: 'POST',
+          headers: adminRequestHeaders()
+        });
+        setIndexingStep(2);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal memuat dokumen contoh');
+        setIndexingStep(3);
+        await sleep(250);
+        await fetchDocuments();
+        await fetchHealth();
+        showToast(data.message, 'success');
+      } catch (err) {
+        showToast(err.message || 'Gagal menghubungi backend API.', 'warning');
+      } finally {
+        hideIndexingBox();
+        btn.disabled = false;
+        documentOperationRunning = false;
+      }
+    }
+
+    async function uploadFilesToBackend(selectedFiles) {
+      const files = Array.from(selectedFiles || []);
+      if (files.length === 0) return;
+      if (documentOperationRunning) {
+        showToast('Tunggu proses dokumen yang sedang berjalan selesai.', 'warning');
+        return;
+      }
+      documentOperationRunning = true;
+      const seedBtn = document.getElementById('seed-btn');
+      seedBtn.disabled = true;
+      const failures = [];
+      let succeeded = 0;
+      try {
+        for (let index = 0; index < files.length; index++) {
+          const file = files[index];
+          showIndexingBox(files.length > 1 ? `${index + 1}/${files.length}: ${file.name}` : file.name);
+          setIndexingStep(0);
+          const formData = new FormData();
+          formData.append('file', file);
+
+          try {
+            setIndexingStep(1);
+            const res = await fetch(apiUrl('/api/documents/upload'), {
+              method: 'POST',
+              headers: adminRequestHeaders(),
+              body: formData
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Gagal mengunggah dokumen');
+            setIndexingStep(4);
+            succeeded++;
+          } catch (err) {
+            failures.push(`${file.name}: ${err.message || 'Upload gagal.'}`);
+          }
+        }
+
+        await fetchDocuments();
+        await fetchHealth();
+        if (failures.length > 0) {
+          showToast(`${succeeded} berhasil, ${failures.length} gagal. ${failures.join('; ')}`, 'warning');
+        } else {
+          showToast(`${succeeded} dokumen berhasil diunggah dan diindeks.`, 'success');
+        }
+      } catch (err) {
+        showToast(err.message || 'Gagal menyelesaikan unggahan dokumen.', 'warning');
+      } finally {
+        hideIndexingBox();
+        seedBtn.disabled = false;
+        documentOperationRunning = false;
+      }
+    }
+
+    async function deleteDocument(docId) {
+      const doc = state.documents.find(d => d.id === docId);
+      try {
+        const res = await fetch(apiUrl(`/api/documents/${encodeURIComponent(docId)}`), {
+          method: 'DELETE',
+          headers: adminRequestHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal menghapus dokumen');
+        await fetchDocuments();
+        await fetchHealth();
+        showToast(data.message || `Dokumen "${doc?.name || docId}" dihapus.`, 'info');
+      } catch (err) {
+        showToast(err.message || 'Gagal menghapus dokumen.', 'warning');
+      }
+    }
+
+    async function reindexDocument(docId) {
+      const doc = state.documents.find(d => d.id === docId);
+      try {
+        showToast(`Memperbarui indeks HNSW untuk "${doc?.name || docId}"...`, 'info');
+        const res = await fetch(apiUrl(`/api/documents/${encodeURIComponent(docId)}/reindex`), {
+          method: 'POST',
+          headers: adminRequestHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal re-index dokumen');
+        await fetchDocuments();
+        showToast(data.message, 'success');
+      } catch (err) {
+        showToast(err.message || 'Re-index gagal.', 'warning');
+      }
+    }
+
+    async function openPreviewModal(docId) {
+      const modal = document.getElementById('preview-modal');
+      const titleEl = document.getElementById('preview-modal-title');
+      const metaEl = document.getElementById('preview-modal-meta');
+      const bodyEl = document.getElementById('preview-modal-body');
+      const downloadLink = document.getElementById('preview-download-link');
+
+      titleEl.textContent = 'Memuat pratinjau...';
+      metaEl.textContent = '';
+      bodyEl.innerHTML = '<div class="text-center py-8 text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Membaca isi dokumen...</div>';
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      try {
+        const res = await fetch(apiUrl(`/api/documents/${encodeURIComponent(docId)}/preview`));
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal memuat pratinjau');
+
+        const doc = data.document;
+        titleEl.textContent = doc.name;
+        metaEl.textContent = `${doc.type} • ${doc.size} • ${doc.chunks} chunks • ${doc.embedding_model} (${doc.embedding_dim}-dim)`;
+        downloadLink.href = apiUrl(`/api/documents/${encodeURIComponent(docId)}/download`);
+
+        bodyEl.innerHTML = (data.segments || []).map(seg => `
+          <div class="p-3.5 rounded-xl bg-pink-50/60 dark:bg-[#2A1522]/60 border border-pink-100 dark:border-pink-900/40/80 space-y-1.5">
+            <div class="text-[11px] font-mono font-semibold text-pink-600 dark:text-pink-400">${escapeHtml(seg.page)}</div>
+            <div class="whitespace-pre-wrap text-xs text-slate-700 dark:text-slate-300">${escapeHtml(seg.text)}</div>
+          </div>
+        `).join('');
+      } catch (err) {
+        bodyEl.innerHTML = `<div class="p-4 rounded-xl bg-rose-50 text-rose-700 text-xs">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function closePreviewModal() {
+      const modal = document.getElementById('preview-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. RENDER FUNCTIONS
+    // -------------------------------------------------------------------------
+    function renderSessions() {
+      const container = document.getElementById('session-list');
+      document.getElementById('session-count').textContent = state.sessions.length;
+      container.innerHTML = state.sessions.map(session => {
+        const isActive = session.id === state.activeSessionId;
+        return `
+          <div class="group flex items-center gap-1">
+            <button onclick="selectSession('${session.id}')" class="flex-1 min-w-0 text-left px-3 py-2 rounded-xl flex items-center justify-between gap-2 transition cursor-pointer ${
+              isActive
+                ? 'bg-pink-50 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300 font-medium border border-pink-200/70 dark:border-pink-800/70'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+            }">
+              <div class="flex items-center gap-2 min-w-0">
+                <i class="fa-regular fa-message text-xs shrink-0 ${isActive ? 'text-pink-600 dark:text-pink-400' : 'text-slate-400'}"></i>
+                <span class="text-xs truncate">${escapeHtml(session.title)}</span>
+              </div>
+              <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(session.time)}</span>
+            </button>
+            <button onclick="event.stopPropagation(); deleteSession('${session.id}')" title="Hapus riwayat ini" aria-label="Hapus riwayat ${escapeHtml(session.title)}" class="shrink-0 p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition cursor-pointer">
+              <i class="fa-solid fa-trash-can text-[11px]"></i>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderDocuments() {
+      const container = document.getElementById('document-list');
+      document.getElementById('stat-total-vectors').textContent = state.totalVectors;
+      document.getElementById('stat-embedding-dim').textContent = state.embeddingDim;
+
+      if (state.documents.length === 0) {
+        container.innerHTML = `
+          <div class="p-3 rounded-xl border border-dashed border-pink-100 dark:border-pink-900/40 text-center text-xs text-slate-400">
+            Belum ada dokumen terindeks di Vector DB.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.documents.map(doc => {
+        const iconClass = doc.type === 'PDF' ? 'fa-file-pdf text-rose-500' :
+                          doc.type === 'DOCX' ? 'fa-file-word text-blue-500' : 'fa-file-lines text-pink-500';
+        return `
+          <div class="p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/90 dark:border-slate-700/80 hover:border-pink-300 dark:hover:border-pink-700 transition group">
+            <div class="flex items-start justify-between gap-2">
+              <button onclick="openPreviewModal('${doc.id}')" class="flex items-start gap-2 min-w-0 text-left cursor-pointer">
+                <i class="fa-solid ${iconClass} text-sm mt-0.5 shrink-0"></i>
+                <div class="min-w-0">
+                  <p class="text-xs font-medium text-slate-800 dark:text-slate-100 truncate hover:text-pink-600 dark:hover:text-pink-400" title="${escapeHtml(doc.name)}">${escapeHtml(doc.name)}</p>
+                  <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70">
+                      <span class="w-1 h-1 rounded-full bg-emerald-500"></span>${escapeHtml(doc.status)}
+                    </span>
+                    <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400">${doc.chunks} chunks</span>
+                  </div>
+                </div>
+              </button>
+              <div class="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 transition shrink-0">
+                <button onclick="openPreviewModal('${doc.id}')" class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-pink-600 dark:text-slate-400 dark:hover:text-pink-400 transition cursor-pointer" title="Pratinjau Dokumen">
+                  <i class="fa-solid fa-eye text-[11px]"></i>
+                </button>
+                <button onclick="reindexDocument('${doc.id}')" class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-pink-600 dark:text-slate-400 dark:hover:text-pink-400 transition cursor-pointer" title="Re-index Vektor HNSW">
+                  <i class="fa-solid fa-rotate text-[11px]"></i>
+                </button>
+                <button onclick="deleteDocument('${doc.id}')" class="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-950/70 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition cursor-pointer" title="Hapus dari Vector DB">
+                  <i class="fa-solid fa-trash-can text-[11px]"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function formatMessageContent(text) {
+      let safe = escapeHtml(text || '');
+      safe = safe.replace(/\*\*(.*?)\*\*/g, '<strong class="font-semibold text-slate-900 dark:text-white">$1</strong>');
+      safe = safe.replace(/\*(.*?)\*/g, '<em class="italic">$1</em>');
+      safe = safe.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[12px] text-pink-700 dark:text-pink-300 border border-slate-200/80 dark:border-slate-700">$1</code>');
+      safe = safe.replace(/\[(\d+)\]/g, (match, num) => {
+        return `<button onclick="focusCitation(${num})" class="inline-flex items-center justify-center align-baseline mx-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold bg-pink-100 hover:bg-gradient-to-br from-pink-400 to-rose-400 text-pink-700 hover:text-white dark:bg-pink-900/80 dark:hover:bg-pink-500 dark:text-pink-200 border border-pink-300/80 dark:border-pink-700 transition cursor-pointer shadow-sm" title="Lihat Sumber Sitasi [${num}]">[${num}]</button>`;
+      });
+      safe = safe.replace(/\n/g, '<br />');
+      return safe;
+    }
+
+    function renderChatMessages() {
+      const container = document.getElementById('chat-messages');
+      container.innerHTML = state.messages.map(msg => {
+        if (msg.role === 'user') {
+          return `
+            <div class="max-w-4xl mx-auto flex justify-end">
+              <div class="max-w-[85%] sm:max-w-[75%] bg-gradient-to-br from-pink-400 to-rose-400 text-white rounded-2xl rounded-tr-xs px-4 py-3 shadow-sm">
+                <p class="text-sm leading-relaxed whitespace-pre-wrap">${escapeHtml(msg.text)}</p>
+              </div>
+            </div>
+          `;
+        }
+
+        const isGuardrailRefusal = msg.isRefusal === true;
+        const msgCitations = msg.citationObjects || state.activeCitations;
+        const citationBadgesFooter = (msg.citations && msg.citations.length > 0) ? `
+          <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-medium text-slate-400 mr-1"><i class="fa-solid fa-book-open mr-1"></i>Sumber Terverifikasi:</span>
+            ${msg.citations.map(cId => {
+              const cit = msgCitations.find(c => c.id === cId);
+              const label = cit ? `${cit.doc_name || cit.docName} (${cit.page})` : `Referensi #${cId}`;
+              return `
+                <button onclick="focusCitation(${cId})" class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg bg-slate-50 hover:bg-pink-50 dark:bg-slate-800 dark:hover:bg-pink-950/70 text-slate-600 hover:text-pink-700 dark:text-slate-300 dark:hover:text-pink-300 border border-pink-100 dark:border-pink-900/40 transition cursor-pointer">
+                  <span class="font-mono font-bold text-pink-600 dark:text-pink-400">[${cId}]</span>
+                  <span class="truncate max-w-[160px]">${escapeHtml(label)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        ` : '';
+
+        return `
+          <div class="max-w-4xl mx-auto flex items-start gap-3">
+            <div class="w-8 h-8 rounded-xl ${isGuardrailRefusal ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800' : 'bg-gradient-to-br from-pink-400 to-rose-400 text-white'} flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+              <i class="fa-solid ${isGuardrailRefusal ? 'fa-shield-halved' : 'fa-robot'} text-xs"></i>
+            </div>
+            <div class="flex-1 min-w-0 bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border ${isGuardrailRefusal ? 'border-amber-200 dark:border-amber-800/80' : 'border-pink-100 dark:border-pink-900/40'} rounded-2xl rounded-tl-xs px-4 sm:px-5 py-3.5 shadow-sm">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  ${isGuardrailRefusal ? 'Guardrail Anti-Halusinasi Aktif' : 'RAG Synthesizer (Decoder-Only)'}
+                </span>
+                <span class="text-[10px] font-mono text-slate-400">${escapeHtml(msg.modelLabel || 'RAG Synthesizer')}</span>
+              </div>
+              <div id="msg-body-${msg.id}" class="text-sm text-slate-700 dark:text-slate-200 leading-relaxed space-y-2">
+                ${formatMessageContent(msg.text)}
+              </div>
+              ${citationBadgesFooter}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      scrollToBottom();
+    }
+
+    function renderRightPanel() {
+      const citContainer = document.getElementById('citation-cards-container');
+      const countBadge = document.getElementById('citation-count-badge');
+      countBadge.textContent = `${state.activeCitations.length} Referensi`;
+
+      if (state.activeCitations.length === 0) {
+        citContainer.innerHTML = `
+          <div class="p-4 rounded-xl bg-pink-50/60 dark:bg-[#2A1522]/40 border border-dashed border-pink-100 dark:border-pink-900/40 text-center space-y-1.5">
+            <i class="fa-solid fa-filter-circle-xmark text-amber-500 text-lg"></i>
+            <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">Belum / Tidak Ada Konteks Terpilih</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Ajukan pertanyaan untuk melihat potongan dokumen yang lolos ambang batas Reranker (${state.threshold.toFixed(2)}).</p>
+          </div>
+        `;
+      } else {
+        citContainer.innerHTML = state.activeCitations.map(cit => {
+          const isSelected = cit.id === state.selectedCitationId;
+          const docName = cit.doc_name || cit.docName;
+          const chunkId = cit.chunk_id || cit.chunkId;
+          const biScore = Number(cit.bi_score ?? cit.biScore ?? 0);
+          const rerankScore = Number(cit.rerank_score ?? cit.rerankScore ?? 0);
+          const initialRank = cit.initial_rank ?? cit.initialRank;
+          const finalRank = cit.final_rank ?? cit.finalRank;
+
+          return `
+            <div id="citation-card-${cit.id}" onclick="selectCitationCard(${cit.id})" class="p-3.5 rounded-xl border transition cursor-pointer ${
+              isSelected
+                ? 'bg-pink-50/60 dark:bg-pink-950/40 border-pink-400 dark:border-pink-600 shadow-sm'
+                : 'bg-slate-50/60 dark:bg-slate-800/40 border-pink-100 dark:border-pink-900/40 hover:border-slate-300 dark:hover:border-slate-700'
+            }">
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-5 h-5 rounded-md bg-gradient-to-br from-pink-400 to-rose-400 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">${cit.id}</span>
+                  <div class="min-w-0">
+                    <p class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(docName)}</p>
+                    <p class="text-[10px] font-mono text-slate-400">${escapeHtml(cit.page)} &bull; ${escapeHtml(chunkId)}</p>
+                  </div>
+                </div>
+                <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  Rerank: ${rerankScore.toFixed(2)}
+                </span>
+              </div>
+
+              <div class="p-2.5 rounded-lg bg-white/90 dark:bg-[#1F1019]/90 backdrop-blur-md border-l-[3px] border-pink-500 text-xs text-slate-700 dark:text-slate-300 leading-relaxed italic max-h-40 overflow-y-auto">
+                "${escapeHtml(cit.excerpt)}"
+              </div>
+
+              <div class="mt-2.5 flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                <span>Bi-Encoder: <strong>${biScore.toFixed(2)}</strong> (#${initialRank})</span>
+                <div class="flex items-center gap-2">
+                  <span>Final: <strong>#${finalRank}</strong></span>
+                  ${cit.doc_id ? `<button onclick="event.stopPropagation(); openPreviewModal('${cit.doc_id}')" class="text-pink-600 dark:text-pink-400 hover:underline cursor-pointer">Buka</button>` : ''}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Inspector Tab Telemetry
+      const t = state.telemetry || {};
+      const hnswMs = Number(t.hnsw_latency_ms ?? 0);
+      const rerankMs = Number(t.rerank_latency_ms ?? 0);
+      document.getElementById('metric-hnsw-latency').textContent = hnswMs ? `${hnswMs.toFixed(2)} ms` : '-';
+      document.getElementById('metric-rerank-latency').textContent = rerankMs ? `${rerankMs.toFixed(2)} ms` : '-';
+      document.getElementById('metric-topk').textContent = `${t.top_k ?? 15} Chunks`;
+      document.getElementById('metric-passed').textContent = `${t.passed ?? 0} Chunks`;
+      document.getElementById('inspector-threshold-val').textContent = state.threshold.toFixed(2);
+
+      const cacheBadge = document.getElementById('metric-cache-badge');
+      cacheBadge.textContent = t.cache_hit ? 'CACHE HIT' : '200 OK';
+      cacheBadge.className = t.cache_hit
+        ? 'text-[10px] font-mono text-pink-600 dark:text-pink-400 font-semibold'
+        : 'text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold';
+
+      const compContainer = document.getElementById('rerank-comparison-list');
+      const candidates = t.candidates || [];
+      if (candidates.length === 0) {
+        compContainer.innerHTML = `
+          <div class="p-3 rounded-lg bg-pink-50/60 dark:bg-[#2A1522]/50 border border-pink-100 dark:border-pink-900/40 text-[11px] text-slate-500">
+            ${t.highest_rerank_score ? `Kandidat tertinggi memperoleh skor <strong>${Number(t.highest_rerank_score).toFixed(2)}</strong> (di bawah threshold ${state.threshold.toFixed(2)}).` : 'Jalankan kueri untuk melihat perbandingan peringkat Bi-Encoder vs Cross-Encoder.'}
+          </div>
+        `;
+      } else {
+        compContainer.innerHTML = candidates.map(c => `
+          <div class="p-2.5 rounded-lg bg-pink-50/60 dark:bg-[#2A1522]/60 border ${c.passed ? 'border-emerald-300/80 dark:border-emerald-800/70' : 'border-slate-200/80 dark:border-slate-700/80 opacity-75'} text-xs">
+            <div class="flex items-center justify-between mb-1 gap-2">
+              <span class="font-mono font-semibold text-pink-600 dark:text-pink-400 truncate">${escapeHtml(c.doc_name)} (${escapeHtml(c.chunk_id)})</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 shrink-0">
+                #${c.initial_rank} &rarr; #${c.final_rank}
+              </span>
+            </div>
+            <div class="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-1.5 overflow-hidden">
+              <div class="${c.passed ? 'bg-gradient-to-br from-pink-400 to-rose-400' : 'bg-amber-500'} h-1.5 rounded-full" style="width: ${Math.round(c.rerank_score * 100)}%"></div>
+            </div>
+            <div class="flex justify-between text-[10px] font-mono text-slate-400 mt-1">
+              <span>Bi-Encoder: ${Number(c.bi_score).toFixed(2)}</span>
+              <span class="${c.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'} font-semibold">
+                Cross-Encoder: ${Number(c.rerank_score).toFixed(2)} ${c.passed ? '✓' : '✗'}
+              </span>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. SSE STREAMING CHAT HANDLER
+    // -------------------------------------------------------------------------
+    async function handleChatSubmit(e) {
+      e.preventDefault();
+      if (state.isGenerating) return;
+
+      const input = document.getElementById('chat-input');
+      const query = input.value.trim();
+      if (!query) return;
+
+      input.value = '';
+      input.style.height = 'auto';
+      state.isGenerating = true;
+      document.getElementById('send-btn').disabled = true;
+
+      // Update session title if still default
+      const currentSession = state.sessions.find(s => s.id === state.activeSessionId);
+      if (currentSession && currentSession.title === 'Sesi Tanya Jawab Baru') {
+        currentSession.title = query.length > 36 ? query.slice(0, 36) + '...' : query;
+        renderSessions();
+      }
+
+      const historyPayload = state.messages
+        .filter(m => m.id && !m.id.startsWith('welcome-'))
+        .slice(-6)
+        .map(m => ({ role: m.role, text: m.text }));
+
+      state.messages.push({
+        id: 'msg-' + Date.now(),
+        role: 'user',
+        text: query
+      });
+
+      const assistantMsgId = 'msg-' + (Date.now() + 1);
+      const assistantMsg = {
+        id: assistantMsgId,
+        role: 'assistant',
+        text: '',
+        citations: [],
+        citationObjects: [],
+        isRefusal: false,
+        modelLabel: 'Streaming...'
+      };
+      state.messages.push(assistantMsg);
+      renderChatMessages();
+      saveSessions();
+
+      const statusBox = document.getElementById('rag-live-status');
+      const s1 = document.getElementById('stage-1-badge');
+      const s2 = document.getElementById('stage-2-badge');
+      const s3 = document.getElementById('stage-3-badge');
+      statusBox.classList.remove('hidden');
+      setStageState(s1, 'active');
+      setStageState(s2, 'idle');
+      setStageState(s3, 'idle');
+
+      try {
+        const response = await fetch(apiUrl('/api/chat'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query,
+            session_id: state.activeSessionId || 'default',
+            strict_mode: state.strictMode,
+            threshold: state.threshold,
+            history: historyPayload
+          })
+        });
+
+        if (!response.ok || !response.body) {
+          const errText = await response.text();
+          throw new Error(errText || `HTTP ${response.status}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const events = buffer.split('\n\n');
+          buffer = events.pop() || '';
+
+          for (const rawEvt of events) {
+            if (!rawEvt.trim()) continue;
+            let eventName = 'message';
+            let dataLine = '';
+            for (const line of rawEvt.split('\n')) {
+              if (line.startsWith('event:')) eventName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+            }
+            if (!dataLine) continue;
+            const payload = JSON.parse(dataLine);
+
+            if (eventName === 'stage') {
+              const badgeMap = { 1: s1, 2: s2, 3: s3 };
+              const el = badgeMap[payload.stage];
+              if (el) {
+                setStageState(el, payload.status);
+                if (payload.label) {
+                  const span = el.querySelector('span');
+                  if (span) span.textContent = payload.label;
+                }
+              }
+            } else if (eventName === 'metadata') {
+              state.activeCitations = payload.citations || [];
+              state.selectedCitationId = state.activeCitations.length > 0 ? state.activeCitations[0].id : null;
+              state.telemetry = payload.telemetry || state.telemetry;
+              assistantMsg.isRefusal = Boolean(payload.is_refusal);
+              assistantMsg.modelLabel = payload.model || 'RAG Synthesizer';
+              assistantMsg.citations = state.activeCitations.map(c => c.id);
+              assistantMsg.citationObjects = state.activeCitations;
+              renderRightPanel();
+              renderChatMessages();
+            } else if (eventName === 'token') {
+              assistantMsg.text += payload.text || '';
+              scheduleSessionSave();
+              const bodyEl = document.getElementById(`msg-body-${assistantMsgId}`);
+              if (bodyEl) {
+                bodyEl.innerHTML = formatMessageContent(assistantMsg.text) + '<span class="inline-block w-1.5 h-4 ml-1 align-middle bg-pink-500 animate-pulse"></span>';
+                scrollToBottom();
+              }
+            } else if (eventName === 'done') {
+              if (payload.full_text) assistantMsg.text = payload.full_text;
+              if (payload.telemetry) {
+                state.telemetry = payload.telemetry;
+                renderRightPanel();
+              }
+            }
+          }
+        }
+      } catch (err) {
+        assistantMsg.isRefusal = true;
+        assistantMsg.modelLabel = 'Connection Error';
+        assistantMsg.text = `Gagal terhubung ke backend RAG API (${apiUrl('/api/chat') || window.location.origin}). Pastikan server FastAPI sedang berjalan.\n\nDetail: \`${err.message}\``;
+        showToast('Gagal terhubung ke backend API.', 'warning');
+      } finally {
+        statusBox.classList.add('hidden');
+        state.isGenerating = false;
+        document.getElementById('send-btn').disabled = false;
+        renderChatMessages();
+        saveSessions();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. UI INTERACTION HANDLERS
+    // -------------------------------------------------------------------------
+    function focusCitation(citationId) {
+      state.selectedCitationId = citationId;
+      switchRightTab('citations');
+      renderRightPanel();
+
+      const rightPanel = document.getElementById('right-panel');
+      if (window.innerWidth < 1024) {
+        rightPanel.classList.remove('translate-x-full');
+        document.getElementById('mobile-backdrop').classList.remove('hidden');
+      }
+
+      setTimeout(() => {
+        const card = document.getElementById(`citation-card-${citationId}`);
+        if (card) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          card.classList.remove('citation-flash');
+          void card.offsetWidth;
+          card.classList.add('citation-flash');
+        }
+      }, 60);
+    }
+
+    function selectCitationCard(citationId) {
+      state.selectedCitationId = citationId;
+      renderRightPanel();
+    }
+
+    function switchRightTab(tabName) {
+      state.activeTab = tabName;
+      const btnCit = document.getElementById('tab-btn-citations');
+      const btnInsp = document.getElementById('tab-btn-inspector');
+      const contentCit = document.getElementById('tab-content-citations');
+      const contentInsp = document.getElementById('tab-content-inspector');
+
+      if (tabName === 'citations') {
+        btnCit.className = 'py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm transition cursor-pointer flex items-center justify-center gap-1.5';
+        btnInsp.className = 'py-1.5 px-2.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer flex items-center justify-center gap-1.5';
+        contentCit.classList.remove('hidden');
+        contentInsp.classList.add('hidden');
+      } else {
+        btnInsp.className = 'py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm transition cursor-pointer flex items-center justify-center gap-1.5';
+        btnCit.className = 'py-1.5 px-2.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer flex items-center justify-center gap-1.5';
+        contentInsp.classList.remove('hidden');
+        contentCit.classList.add('hidden');
+      }
+    }
+
+    function sendQuickPrompt(promptText) {
+      if (state.isGenerating) return;
+      const input = document.getElementById('chat-input');
+      input.value = promptText;
+      handleChatSubmit(new Event('submit'));
+    }
+
+    function handleInputKeydown(e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleChatSubmit(e);
+      }
+    }
+
+    function autoResizeTextarea(el) {
+      el.style.height = 'auto';
+      el.style.height = Math.min(el.scrollHeight, 128) + 'px';
+    }
+
+    function setStageState(el, status) {
+      if (status === 'active') {
+        el.className = 'flex items-center gap-1.5 text-pink-600 dark:text-pink-400 font-semibold animate-subtle-pulse';
+      } else if (status === 'done') {
+        el.className = 'flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium';
+      } else {
+        el.className = 'flex items-center gap-1.5 text-slate-400';
+      }
+    }
+
+    function handleDragOver(e) {
+      e.preventDefault();
+      document.getElementById('upload-dropzone').classList.add('border-pink-500', 'bg-pink-50/50', 'dark:bg-pink-950/30');
+    }
+
+    function handleDragLeave(e) {
+      e.preventDefault();
+      document.getElementById('upload-dropzone').classList.remove('border-pink-500', 'bg-pink-50/50', 'dark:bg-pink-950/30');
+    }
+
+    function handleDrop(e) {
+      e.preventDefault();
+      handleDragLeave(e);
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        uploadFilesToBackend(e.dataTransfer.files);
+      }
+    }
+
+    function handleFileSelect(e) {
+      if (e.target.files && e.target.files.length > 0) {
+        uploadFilesToBackend(e.target.files);
+        e.target.value = '';
+      }
+    }
+
+    function showIndexingBox(fileName) {
+      document.getElementById('indexing-filename').textContent = fileName;
+      document.getElementById('indexing-pipeline-box').classList.remove('hidden');
+      setIndexingStep(0);
+    }
+
+    function hideIndexingBox() {
+      document.getElementById('indexing-pipeline-box').classList.add('hidden');
+    }
+
+    function setIndexingStep(activeIndex) {
+      const steps = [
+        '1. Ekstraksi Teks & Metadata',
+        '2. Semantic Chunking (200–500 kata)',
+        '3. Bi-Encoder Embedding',
+        '4. Penulisan Indeks Qdrant HNSW'
+      ];
+      document.getElementById('indexing-steps').innerHTML = steps.map((label, idx) => {
+        if (idx < activeIndex) {
+          return `<div class="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400"><i class="fa-solid fa-circle-check text-[10px]"></i><span>${label}</span></div>`;
+        } else if (idx === activeIndex) {
+          return `<div class="flex items-center gap-1.5 text-pink-700 dark:text-pink-300 font-semibold"><i class="fa-solid fa-spinner fa-spin text-[10px]"></i><span>${label}</span></div>`;
+        }
+        return `<div class="flex items-center gap-1.5 text-slate-400"><i class="fa-regular fa-circle text-[10px]"></i><span>${label}</span></div>`;
+      }).join('');
+    }
+
+    function toggleDarkMode() {
+      state.darkMode = !state.darkMode;
+      const html = document.documentElement;
+      const icon = document.getElementById('theme-icon');
+      if (state.darkMode) {
+        html.classList.add('dark');
+        icon.className = 'fa-solid fa-sun text-xs sm:text-sm text-amber-400';
+      } else {
+        html.classList.remove('dark');
+        icon.className = 'fa-solid fa-moon text-xs sm:text-sm';
+      }
+    }
+
+    function toggleStrictMode() {
+      state.strictMode = !state.strictMode;
+      const btn = document.getElementById('strict-toggle-btn');
+      const knob = document.getElementById('strict-toggle-knob');
+      const mobileLabel = document.getElementById('mobile-strict-label');
+
+      if (state.strictMode) {
+        btn.classList.replace('bg-slate-300', 'bg-gradient-to-br from-pink-400 to-rose-400');
+        btn.classList.remove('dark:bg-slate-700');
+        knob.classList.add('translate-x-4');
+        knob.classList.remove('translate-x-0');
+        mobileLabel.textContent = 'Aktif';
+        showToast('Strict Context Mode Aktif: AI hanya menjawab dari dokumen.', 'success');
+      } else {
+        btn.classList.replace('bg-gradient-to-br from-pink-400 to-rose-400', 'bg-slate-300');
+        btn.classList.add('dark:bg-slate-700');
+        knob.classList.remove('translate-x-4');
+        knob.classList.add('translate-x-0');
+        mobileLabel.textContent = 'Nonaktif';
+        showToast('Strict Context Mode Nonaktif: AI mengizinkan pengetahuan umum.', 'warning');
+      }
+    }
+
+    function updateThreshold(val) {
+      state.threshold = parseFloat(val);
+      document.getElementById('threshold-value').textContent = state.threshold.toFixed(2);
+      document.getElementById('inspector-threshold-val').textContent = state.threshold.toFixed(2);
+    }
+
+    function startNewChat() {
+      saveSessions();
+      const s = createWelcomeSession();
+      state.sessions.unshift(s);
+      selectSession(s.id, true);
+      saveSessions();
+      closeAllDrawers();
+    }
+
+    async function deleteSession(sessionId) {
+      const session = state.sessions.find(item => item.id === sessionId);
+      if (!session || !window.confirm(`Hapus riwayat "${session.title}" secara permanen?`)) return;
+      if (state.isGenerating && sessionId === state.activeSessionId) {
+        showToast('Tunggu sampai jawaban selesai sebelum menghapus sesi aktif.', 'warning');
+        return;
+      }
+
+      try {
+        const pendingSave = sessionSaveQueues.get(sessionId);
+        if (pendingSave) await pendingSave.catch(() => {});
+        const res = await fetch(apiUrl(`/api/chat/sessions/${encodeURIComponent(sessionId)}`), {
+          method: 'DELETE',
+          headers: chatSessionHeaders()
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        console.error('Riwayat chat gagal dihapus dari server.', err);
+        showToast('Riwayat belum dihapus karena server gagal memproses permintaan.', 'warning');
+        return;
+      }
+
+      state.sessions = state.sessions.filter(item => item.id !== sessionId);
+      if (state.sessions.length === 0) state.sessions.push(createWelcomeSession());
+      if (state.activeSessionId === sessionId) {
+        selectSession(state.sessions[0].id, false);
+      } else {
+        renderSessions();
+      }
+      saveSessions();
+      showToast('Riwayat obrolan dihapus.', 'success');
+    }
+
+    function selectSession(sessionId, shouldSave = true) {
+      if (shouldSave && state.activeSessionId) saveSessions();
+      const target = state.sessions.find(s => s.id === sessionId);
+      if (!target) return;
+      state.activeSessionId = target.id;
+      state.messages = target.messages || [];
+      state.activeCitations = target.activeCitations || [];
+      state.selectedCitationId = state.activeCitations.length > 0 ? state.activeCitations[0].id : null;
+      state.telemetry = target.telemetry || state.telemetry;
+      renderSessions();
+      renderChatMessages();
+      renderRightPanel();
+      closeAllDrawers();
+    }
+
+    function openApiModal() {
+      document.getElementById('api-url-input').value = state.apiBase || window.location.origin;
+      document.getElementById('admin-key-input').value = sessionStorage.getItem(STORAGE_KEY_ADMIN) || '';
+      const modal = document.getElementById('api-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeApiModal() {
+      const modal = document.getElementById('api-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveApiUrl() {
+      const val = document.getElementById('api-url-input').value.trim().replace(/\/+$/, '');
+      const adminKey = document.getElementById('admin-key-input').value.trim();
+      localStorage.setItem(STORAGE_KEY_API, val);
+      if (adminKey) {
+        sessionStorage.setItem(STORAGE_KEY_ADMIN, adminKey);
+      } else {
+        sessionStorage.removeItem(STORAGE_KEY_ADMIN);
+      }
+      state.apiBase = val;
+      closeApiModal();
+      fetchHealth();
+      fetchDocuments();
+      showToast('URL Backend API diperbarui.', 'success');
+    }
+
+    function resetApiUrl() {
+      localStorage.removeItem(STORAGE_KEY_API);
+      state.apiBase = getDefaultApiBase();
+      closeApiModal();
+      fetchHealth();
+      fetchDocuments();
+      showToast('URL Backend API dikembalikan ke default.', 'info');
+    }
+
+    function toggleLeftSidebar() {
+      const sidebar = document.getElementById('left-sidebar');
+      const backdrop = document.getElementById('mobile-backdrop');
+      const isClosed = sidebar.classList.contains('-translate-x-full');
+      closeAllDrawers();
+      if (isClosed) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      }
+    }
+
+    function toggleRightPanel() {
+      const panel = document.getElementById('right-panel');
+      const backdrop = document.getElementById('mobile-backdrop');
+      if (window.innerWidth < 1024) {
+        const isClosed = panel.classList.contains('translate-x-full');
+        closeAllDrawers();
+        if (isClosed) {
+          panel.classList.remove('translate-x-full');
+          backdrop.classList.remove('hidden');
+        }
+      } else {
+        panel.classList.toggle('hidden');
+      }
+    }
+
+    function closeAllDrawers() {
+      document.getElementById('left-sidebar').classList.add('-translate-x-full');
+      document.getElementById('right-panel').classList.add('translate-x-full');
+      document.getElementById('mobile-backdrop').classList.add('hidden');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        warning: 'bg-amber-600 text-white',
+        info: 'bg-slate-800 text-white dark:bg-slate-700'
+      };
+      toast.className = `${colors[type] || colors.info} px-3.5 py-2.5 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 pointer-events-auto transition-all duration-300 transform translate-y-2 opacity-0 max-w-sm`;
+      toast.innerHTML = `<i class="fa-solid fa-circle-info shrink-0"></i><span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3400);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function scrollToBottom() {
+      const container = document.getElementById('chat-messages');
+      container.scrollTop = container.scrollHeight;
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      await loadSessions();
+      await fetchHealth();
+      await fetchDocuments();
+    });
+  </script>
+</body>
+</html>
